@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="de"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06242a"><meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Belegt!">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-192.png">
+<title>Belegt! · Der Weg durch den Steuerdschungel</title>
+<style id="cover">
+*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 10% 12%,#19615a70,transparent 58%),repeating-linear-gradient(123deg,#ffffff0d 0,transparent 1px 5px),#051d24;color:#ffefcf;font:16px/1.45 system-ui,sans-serif;padding:24px 12px}
+main{width:min(450px,100%);text-align:center}
+h1{font:bold italic clamp(56px,13vw,78px)/1 Georgia,serif;letter-spacing:-.05em;margin:0;text-shadow:0 4px 5px #0006}h1 span{color:#ff4327}p{margin:7px 0 23px}form{background:radial-gradient(ellipse at top,#fffdef,#f5dfb8);color:#322417;border-radius:16px;text-align:left;padding:clamp(18px,5vw,32px);border:4px double #815127;box-shadow:0 10px 24px #001115a6}label:first-child{font:bold 23px Georgia,serif;display:block}
+input[type=password]{width:100%;margin:12px 0 4px;padding:12px 10px;border:1px solid #816438;border-radius:7px;font:18px system-ui;background:#fffcf5;color:#182325}
+label.save{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:15px;min-height:44px}
+input[type=checkbox]{width:20px;height:20px;accent-color:#175450;margin:0}
+button{color:#fff3d4;background:linear-gradient(#dd391f,#91160c);border:3px double #ffc171;box-shadow:0 2px 3px #613a1a99;border-radius:9px;min-height:50px;width:100%;font:bold 22px Georgia,serif;margin-top:8px;cursor:pointer}button:disabled{opacity:.6}
+#hint{font-size:14px;color:#8f1709}#hint:not(:empty){margin:8px 0}details{margin:18px auto 10px;font-size:15px;text-align:left;max-width:95%}summary{cursor:pointer;text-align:center;color:#ffde9e}small{color:#b4d2cc}ol{padding-left:22px}li{margin:6px 0}
+@media(display-mode:standalone){details{display:none}}
+</style></head>
+<body><main><h1>Belegt<span>!</span></h1><p>Der Weg durch den Steuerdschungel</p>
+<form id="gate"><label for="key">Dein Freischaltcode</label>
+<input id="key" type="password" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code einfügen" required>
+<label class="save"><input id="remember" type="checkbox">Auf diesem Gerät merken</label>
+<div id="hint" role="status"></div>
+<button type="submit">Spiel öffnen →</button></form>
+<details><summary>Auf dem iPhone installieren</summary><ol><li>Diese Seite in Safari öffnen und auf „Teilen“ tippen.</li><li>„Zu Home-Bildschirm hinzufügen“ auswählen. Falls angeboten, „Als Web-App öffnen“ aktivieren. Dann „Hinzufügen“ antippen.</li><li>„Belegt!“ auf dem Home-Bildschirm öffnen. Den Code einfügen und auf dem eigenen Gerät bei Bedarf merken.</li></ol></details>
+<small id="state" role="status"></small></main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const dbName='belegt-privat-v1';
+async function remember(action,key){
+ const db=await new Promise((ok,no)=>{
+  const r=indexedDB.open(dbName,1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('access');
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)
+ });
+ try{return await new Promise((ok,no)=>{
+  const tx=db.transaction('access',action==='get'?'readonly':'readwrite'),store=tx.objectStore('access');
+  const op=action==='save'?store.put(key,'app'):action==='remove'?store.delete('app'):store.get('app');
+  tx.oncomplete=()=>ok(op.result);tx.onabort=()=>no(tx.error)
+ })}finally{db.close()}
+}
+const info=$('state'),form=$('gate'),button=form.querySelector('button'),hint=$('hint');
+window.lockGame=async()=>{try{await remember('remove')}catch{if(window.savedForBelegt){alert('Der gespeicherte Zugang konnte nicht entfernt werden. Bitte lösche die Websitedaten.');return}}location.replace(location.pathname)};
+if('serviceWorker' in navigator){
+ navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{info.textContent='Für den Offline-Start bereit'}).catch(()=>{info.textContent='Offline-Start momentan nicht verfügbar.'})
+}
+let payload;
+async function openGame(key,save){
+ button.disabled=true;hint.textContent='Spiel wird geöffnet …';
+ try{
+ if(!payload){
+  const res=await fetch('./spiel.bin');if(!res.ok)throw Error('load');
+  const b=new Uint8Array(await res.arrayBuffer());if(b.length<5000000)throw Error('load');payload=b
+ }
+ let bytes;
+ try{bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:payload.slice(0,12)},key,payload.subarray(12))}
+ catch{hint.textContent='Der Code passt nicht. Prüfe bitte die Zeichen.';return}
+ if(save){try{await remember('save',key);window.savedForBelegt=true}catch{alert('Der Code konnte auf diesem Gerät nicht gespeichert werden. Das Spiel startet trotzdem.')}}
+ const doc=new DOMParser().parseFromString(new TextDecoder().decode(bytes),'text/html');
+ const js=doc.querySelector('script');const script=document.createElement('script');script.textContent=js.textContent;js.remove();
+ document.head.append(doc.querySelector('style'));$('cover').remove();document.body.replaceChildren(...Array.from(doc.body.childNodes));document.body.append(script)
+ }catch{hint.textContent='Spiel konnte nicht geladen werden. Bitte mit Internetverbindung erneut öffnen.'}
+ finally{button.disabled=false}
+}
+form.onsubmit=async e=>{
+ e.preventDefault();const hex=$('key').value.trim().replace(/[\s-]/g,'');
+ if(!/^[a-f0-9]{32}$/i.test(hex)){hint.textContent='Bitte den kompletten Code mit 32 Zeichen einfügen.';return}
+ const key=await crypto.subtle.importKey('raw',new Uint8Array(hex.match(/../g).map(x=>parseInt(x,16))),'AES-GCM',false,['decrypt']);
+ await openGame(key,$('remember').checked)
+};
+if(!window.crypto?.subtle||location.protocol==='file:'){hint.textContent='Öffne die Web-App über die HTTPS-Adresse in Safari oder Chrome.';button.disabled=true;return}
+remember('get').then(key=>{if(key&&!button.disabled){window.savedForBelegt=true;openGame(key,false)}}).catch(()=>{});
+})();
+</script></body></html>
